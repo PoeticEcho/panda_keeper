@@ -125,15 +125,74 @@ test('all tools, poses, portraits and spoken cues have local assets', () => {
     'sit',
     'joy',
     ...Object.keys(K.friends),
-    ...K.groups.flatMap((g) => g.slice(1)),
+    ...Object.keys(K.labels),
+    'snow',
+    'rain',
   ];
   for (const id of names) {
     const file = fs.readFileSync(path.join(root, 'art', id + '.webp'));
     assert.equal(file.toString('ascii', 8, 12), 'WEBP', id);
   }
   const lines = require('../voice/lines.json');
-  for (const cue of [...K.events.map((e) => e[1]), 'bake', 'start', 'full', 'hungry', 'finish']) {
+  for (const cue of [
+    ...K.events.map((e) => e[1]),
+    'bake',
+    'start',
+    'full',
+    'hungry',
+    'finish',
+    'sprout',
+    'snowball',
+  ]) {
     assert(lines[cue]);
     assert(fs.statSync(path.join(root, 'voice', cue + '.mp3')).size > 1000);
   }
+});
+
+test('rainy garden grows by tap, water or sunshine and calls a butterfly to the chosen flower', () => {
+  for (const method of ['tap', 'water', 'sun']) {
+    const d = K.create('ruibao');
+    K.setWeather(d, 'rain');
+    K.use(d, 'flower', 0.21, 0.64);
+    K.use(d, K.seasonTool(d), 0.3, 0.66);
+    const sprout = d.items.at(-1);
+    if (method === 'tap') K.playSeason(d, sprout);
+    if (method === 'water') K.use(d, 'water', 0.4, 0.6);
+    if (method === 'sun') K.setWeather(d, 'sun');
+    assert.equal(sprout.id, 'sunflower');
+    K.playSeason(d, sprout);
+    assert(d.found.includes('garden') && d.found.includes('bloom'));
+    assert.equal(d.items.at(-1).x, sprout.x);
+  }
+});
+test('snow friends can be rolled or tapped, saved mid-play and made while the panda sleeps', () => {
+  let d = K.create('lebao');
+  K.setWeather(d, 'snow');
+  K.use(d, 'nest', 0.5, 0.7);
+  K.use(d, K.seasonTool(d), 0.2, 0.7);
+  K.playSeason(d, d.items.at(-1));
+  d = JSON.parse(JSON.stringify(d));
+  const ball = d.items.at(-1);
+  K.playSeason(d, ball);
+  assert.equal(ball.id, 'snowball');
+  K.playSeason(d, ball);
+  assert.equal(ball.id, 'snowpanda');
+  K.use(d, 'snowball', 0.7, 0.7);
+  K.playSeason(d, d.items.at(-1), 0.56);
+  assert.equal(d.items.at(-1).id, 'snowpanda');
+  assert.deepEqual(d.found, ['snowy']);
+  assert(K.sleeping(d));
+  assert.equal(d.pose, 'sleep');
+});
+test('choosing snow just before a rain event preserves play without changing day length', () => {
+  const d = K.create('fubao');
+  tick(d, 180);
+  K.setWeather(d, 'snow');
+  tick(d, 6);
+  assert.equal(d.weather, 'snow');
+  assert(!d.message.includes('보슬비'));
+  tick(d, 52);
+  assert.equal(d.weather, 'sun');
+  tick(d, 183);
+  assert(d.done);
 });

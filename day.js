@@ -56,8 +56,14 @@ const Keeper = (() => {
     ice: '얼음',
     bench: '평상',
     hut: '오두막',
+    sprout: '새싹',
+    sunflower: '해바라기',
+    snowball: '눈덩이',
+    snowpanda: '눈판다',
   };
   const badges = {
+    bloom: ['sunflower', '쑥쑥 정원', '빗물을 머금은 새싹을 해바라기로 키웠어요.'],
+    snowy: ['snowpanda', '눈밭 친구', '눈덩이를 굴려 눈판다를 만들었어요.'],
     trail: ['step1', '산책 대장', '풀밭에 숨은 냄새 세 곳을 함께 찾았어요.'],
     friend: ['bamboo', '취향 발견', '제일 좋아하는 걸 찾아줬어요.'],
     tidy: ['broom', '숲 지킴이', '풀밭에 떨어진 잎을 치웠어요.'],
@@ -183,7 +189,40 @@ const Keeper = (() => {
     d.items.push(prop);
     return prop;
   }
-  function setWeather(d, weather) {
+  function seasonTool(d) {
+    return d.weather === 'rain' ? 'sprout' : d.weather === 'snow' ? 'snowball' : null;
+  }
+  function playSeason(d, p, distance = 0) {
+    if (d.done || !d.items.includes(p)) return;
+    if (p.id === 'sprout') {
+      p.id = 'sunflower';
+      earn(d, 'bloom');
+      note(d, '활짝! 해바라기를 톡 눌러 나비를 불러 봐요.');
+      combine(d, p);
+    } else if (p.id === 'snowball') {
+      p.roll = (p.roll || 0) + Math.max(1, distance * 6);
+      if (p.roll < 3) {
+        note(d, '데굴데굴! 눈덩이를 더 굴려 봐요.');
+        return;
+      }
+      p.id = 'snowpanda';
+      earn(d, 'snowy');
+      note(d, '짜잔! 눈판다가 생겼어요. 인사해 볼까요?');
+    } else if (p.id === 'sunflower') {
+      const butterfly = add(d, 'butterfly', p.x, p.y, 32);
+      combine(d, butterfly);
+      return;
+    } else if (p.id === 'snowpanda') {
+      go(d, p.x + (p.x > 0.5 ? -0.25 : 0.25), p.y, 'roll');
+      note(d, '눈판다 옆에서 데굴데굴!');
+      return;
+    } else return;
+    p.at = d.t;
+    pose(d, 'joy');
+  }
+  function setWeather(d, weather, automatic = false) {
+    if (!automatic) d.chosenUntil = d.t + 45;
+    if (weather === 'sun') for (const p of d.items) if (p.id === 'sprout') playSeason(d, p);
     d.weather = weather;
     if (weather === 'rain' && d.items.some((p) => p.id === 'hut')) earn(d, 'rain');
   }
@@ -196,14 +235,30 @@ const Keeper = (() => {
   }
   // Combinations work in either order. Objects can also be brought together later.
   function combine(d, prop) {
-    const near = (id) => d.items.find((p) => p.id === id && Math.hypot(p.x - prop.x, p.y - prop.y) < 0.34);
-    const pair = (a, b) => (prop.id === a && near(b)) || (prop.id === b && near(a));
-    if (pair('flower', 'butterfly')) {
+    const matches = (p, id) => p.id === id || (id === 'flower' && p.id === 'sunflower');
+    function near(id) {
+      if (matches(prop, id)) return prop;
+      let best,
+        distance = 0.34;
+      for (const p of d.items) {
+        if (!matches(p, id)) continue;
+        const dist = Math.hypot(p.x - prop.x, p.y - prop.y);
+        if (dist < distance) {
+          best = p;
+          distance = dist;
+        }
+      }
+      return best;
+    }
+    const pair = (a, b) => (matches(prop, a) && near(b)) || (matches(prop, b) && near(a));
+    if (pair('water', 'sprout')) {
+      playSeason(d, near('sprout'));
+    } else if (pair('flower', 'butterfly')) {
       earn(d, 'garden');
       const butterfly = near('butterfly'),
         flower = near('flower');
       butterfly.x = flower.x;
-      butterfly.y = flower.y - 0.11;
+      butterfly.y = flower.y - (flower.id === 'sunflower' ? 0.17 : 0.11);
       note(d, '나비가 꽃에 사뿐히 앉았어요!');
     } else if (pair('ball', 'tire')) {
       earn(d, 'goal');
@@ -230,6 +285,9 @@ const Keeper = (() => {
   }
   function use(d, id, x, y) {
     if (d.done || !Object.hasOwn(labels, id)) return;
+    if (id === 'sunflower' || id === 'snowpanda') return;
+    const seasonal = id === 'sprout' || id === 'snowball';
+    if (seasonal && seasonTool(d) !== id) return;
     const food = groups[0].includes(id);
     const friend = friends[d.id];
     if (sleeping(d) && (food || ['scale', 'nest'].includes(id))) {
@@ -239,6 +297,16 @@ const Keeper = (() => {
     if (d.fullUntil > d.t && !food) {
       earn(d, 'kind');
       d.fullUntil = 0;
+    }
+    if (seasonal) {
+      const p = add(d, id, x, y);
+      note(
+        d,
+        id === 'sprout' ? '새싹을 톡 누르거나 물을 줘 봐요!' : '눈덩이를 끌거나 세 번 톡톡 눌러 봐요!',
+        7,
+      );
+      combine(d, p);
+      return p.id === id ? id : 'bloom';
     }
     if (food) {
       if (d.hunger >= 86 || (id !== 'bamboo' && d.t - d.lastSnack < 42)) {
@@ -329,8 +397,10 @@ const Keeper = (() => {
         { id: 'leaf', x: 0.81, y: 0.52 },
       ];
     if (id === 'butterfly') add(d, id, 0.54, 0.66, 35);
-    if (id === 'hot' || id === 'nap' || id === 'sunset') setWeather(d, 'sun');
-    if (id === 'rain') setWeather(d, 'rain');
+    if (!(d.t < d.chosenUntil)) {
+      if (id === 'hot' || id === 'nap' || id === 'sunset') setWeather(d, 'sun', true);
+      if (id === 'rain') setWeather(d, 'rain', true);
+    }
     if (id === 'nap') rest(d);
     if (id === 'play') pose(d, 'joy');
   }
@@ -409,6 +479,12 @@ const Keeper = (() => {
     const event = events[d.event];
     if (event && d.t >= event[0] && !sleeping(d)) {
       d.event++;
+      // Keep a child's weather choice and skip conflicting narration.
+      if (
+        d.t < d.chosenUntil &&
+        ((event[1] === 'rain' && d.weather !== 'rain') || (event[1] === 'hot' && d.weather !== 'sun'))
+      )
+        return;
       happen(d, event[1]);
       note(d, event[2], 8);
       return event[1];
@@ -454,6 +530,8 @@ const Keeper = (() => {
     record,
     add,
     setWeather,
+    seasonTool,
+    playSeason,
     combine,
     sweep,
     use,

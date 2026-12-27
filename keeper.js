@@ -176,6 +176,7 @@
       '오늘은 내가 사육사!',
       `<p>7분 동안 판다와 마음대로 놀아요.<br>뭐부터 해도 좋아요. 점수도, 실패도 없어요.</p>
     <p>물건을 톡 누르거나 풀밭으로 끌어 보세요. 풀밭을 누르면 판다가 따라와요. 자고 있다면 조용히 기다려 줘요.</p>
+    <p>맑음 버튼으로 날씨를 바꿔 보세요. 비 오는 날에는 새싹을 키우고, 눈이 오면 눈덩이를 굴려 봐요.</p>
     <p>사진은 게임 화면만 담아요. 진행 중인 하루와 최근 사진 네 장은 이 브라우저에 저장돼요.</p>
     <small>이야기 속 돌봄 놀이예요. 실제 판다에게 직접 먹이를 주거나 가까이 다가가지 않아요.</small>
     <a href="classic.html">이전 버전과 기존 기록 열기</a>`,
@@ -305,6 +306,8 @@
         : [['돌아가기', source === 'pause' ? pause : close]];
     const name = K.friends[day.id].name;
     const thanks = {
+      bloom: '내 숲에 커다란 해바라기를 피워 줬어!',
+      snowy: '함께 만든 눈판다랑 친구가 됐어!',
       friend: '내가 좋아하는 걸 기억해 줬어.',
       goal: '함께 공을 굴려서 신났어!',
       garden: '내 숲에 나비가 찾아왔어!',
@@ -342,7 +345,7 @@
         '</div>' +
         (source === 'finish'
           ? ''
-          : '<details><summary>숨은 놀이 힌트</summary><p>공과 타이어, 꽃과 나비, 얼음과 물을 가까이 놓아 보세요. 비가 올 때 오두막을 지어 줘도 좋아요.</p><p>킁킁 산책을 누르고 풀밭에 길을 그려요. 판다가 냄새 세 곳을 찾아갈 수 있게 도와주세요.</p></details>') +
+          : '<details><summary>숨은 놀이 힌트</summary><p>공과 타이어, 꽃과 나비, 얼음과 물을 가까이 놓아 보세요. 비가 올 때 새싹에 물을 주거나 오두막을 지어 줘도 좋아요. 눈이 오면 눈덩이를 데굴데굴 굴려 보세요.</p><p>킁킁 산책을 누르고 풀밭에 길을 그려요. 판다가 냄새 세 곳을 찾아갈 수 있게 도와주세요.</p></details>') +
         (logs ? '<ul class="entries">' + logs + '</ul>' : '<p>판다와 함께한 순간이 여기에 남아요.</p>'),
       buttons,
     );
@@ -457,6 +460,58 @@
     });
     $('tip').textContent = tips[index];
   }
+  function pending(id) {
+    return d.items.findLast((p) => p.id === id);
+  }
+  function seasonButton() {
+    const button = $('season');
+    const id = K.seasonTool(d);
+    button.hidden = !id;
+    $('tip').hidden = !!id;
+    if (!id) return;
+    const p = pending(id);
+    const label =
+      id === 'sprout'
+        ? p
+          ? '꽃 피우기'
+          : '새싹 심기'
+        : p
+          ? '눈덩이 굴리기 ' + Math.floor(p.roll || 0) + '/3'
+          : '눈덩이 만들기';
+    if (button.textContent === label) return;
+    button.dataset.tool = id;
+    button.innerHTML = picture(id) + label;
+  }
+  function playSeason(p, distance) {
+    K.playSeason(d, p, distance);
+    if (p.id !== 'snowball') yard.burst('heart', p.x, p.y - 0.15);
+    hud();
+  }
+  $('season').onpointerdown = (e) => startDrag(e, K.seasonTool(d));
+  $('season').onclick = () => {
+    if (!active() || suppressClick) return;
+    const id = K.seasonTool(d);
+    if (!id) return;
+    const p = pending(id);
+    if (p) {
+      playSeason(p);
+      fx();
+      return;
+    }
+    // Taps place new projects in open space. Dragging always uses the chosen location.
+    const space = ([x, y]) =>
+      Math.min(Math.abs(x - d.x), ...d.items.map((p) => Math.hypot(p.x - x, p.y - y)));
+    const spots = [
+      [0.17, 0.55],
+      [0.83, 0.8],
+      [0.82, 0.49],
+      [0.17, 0.78],
+      [0.5, 0.65],
+      [0.35, 0.7],
+      [0.65, 0.7],
+    ];
+    use(id, ...spots.sort((a, b) => space(b) - space(a))[0]);
+  };
   function use(id, x, y, cooked = false) {
     if (!active()) return;
     x ??= K.clamp(d.x + (d.x > 0.54 ? -0.15 : 0.15), 0.14, 0.86);
@@ -466,7 +521,7 @@
       return;
     }
     const signal = K.use(d, id, x, y);
-    if (signal === 'full') say(signal);
+    if (signal === 'full' || signal === 'sprout' || signal === 'snowball') say(signal);
     fx(tab === 0 && !signal ? 'crunch' : 'pop');
     if (!signal && !K.sleeping(d)) yard.burst(id === 'broom' ? 'leaf' : 'heart', x, y - 0.1);
     hud();
@@ -488,6 +543,7 @@
     $('walk').textContent = d.trail.length ? '산책 ' + (3 - d.trail.length) + '/3' : '킁킁 산책';
     $('walk').setAttribute('aria-pressed', String(!!d.trail.length));
     $('weather').textContent = weatherNames[d.weather] + ' ↻';
+    seasonButton();
     $('undo').disabled = !d.items.length;
     $('food').value = d.hunger;
     $('energy').value = d.energy;
@@ -514,6 +570,7 @@
       px: e.clientX,
       py: e.clientY,
       moving: false,
+      distance: 0,
       hit: tool || trailHit ? null : yard.hit(x, y),
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -530,8 +587,11 @@
       ghost.style.top = e.clientY + 'px';
     } else if (drag.hit && drag.hit !== 'panda') {
       const { x, y } = point(e);
+      const oldX = drag.hit.x,
+        oldY = drag.hit.y;
       drag.hit.x = K.clamp(x, 0.09, 0.91);
       drag.hit.y = K.clamp(y + 0.055, 0.46, 0.94);
+      drag.distance += Math.hypot(drag.hit.x - oldX, drag.hit.y - oldY);
       drag.hit.vx = 0;
     } else {
       const pos = point(e);
@@ -564,7 +624,7 @@
   }
   function drop(e) {
     if (!drag || drag.pointer !== e.pointerId) return;
-    const { hit, moving, tool, px, path } = drag;
+    const { hit, moving, tool, px, path, distance } = drag;
     const { x, y } = point(e);
     cancelDrag();
     if (!active()) return;
@@ -585,7 +645,9 @@
         K.sweep(d, index);
         yard.burst('leaf', x, y);
       } else if (d.items.includes(hit)) {
-        if (hit.id === 'bubbles') {
+        if (hit.id === 'snowball' || (!moving && ['sprout', 'sunflower', 'snowpanda'].includes(hit.id))) {
+          playSeason(hit, distance);
+        } else if (hit.id === 'bubbles') {
           d.items.splice(d.items.indexOf(hit), 1);
           yard.burst('bubbles', x, y);
           K.note(d, '톡! 방울이 조그맣게 흩어져요.');
@@ -636,9 +698,11 @@
     K.setWeather(d, { sun: 'rain', rain: 'snow', snow: 'sun' }[d.weather]);
     K.note(
       d,
-      { sun: '햇살이 반짝반짝!', rain: '토독토독, 빗소리에 귀를 쫑긋!', snow: '눈송이가 소복소복!' }[
-        d.weather
-      ],
+      {
+        sun: '햇살이 반짝반짝!',
+        rain: '토독토독! 빗물로 새싹을 키워 볼까요?',
+        snow: '눈덩이를 굴리면 누가 나타날까요?',
+      }[d.weather],
     );
     if (d.weather === 'snow') K.pose(d, 'roll');
     fx();

@@ -6,6 +6,10 @@ function createYard(canvas) {
   const poses = ['sit', 'eat', 'sleep', 'step1', 'step2', 'wave', 'roll', 'sniff', 'joy'];
   const sizes = {
     ball: 0.16,
+    sprout: 0.16,
+    sunflower: 0.24,
+    snowball: 0.145,
+    snowpanda: 0.26,
     tire: 0.22,
     bubbles: 0.18,
     butterfly: 0.11,
@@ -24,13 +28,18 @@ function createYard(canvas) {
     sketch = [];
   const random = (i) => Math.abs(Math.sin(i * 952.1) * 533.28) % 1;
   async function prepare() {
-    const names = ['yard', 'leaf', ...poses, ...Object.keys(Keeper.labels)];
+    const names = ['yard', 'rain', 'snow', 'leaf', ...poses, ...Object.keys(Keeper.labels)];
     await Promise.all(
       names.map(async (name) => {
         if (art[name]) return;
         const img = new Image();
         img.src = Keeper.asset('art/' + name + '.webp');
-        await img.decode();
+        try {
+          await img.decode();
+        } catch (error) {
+          if (name === 'rain' || name === 'snow') return;
+          throw error;
+        }
         art[name] = img;
       }),
     );
@@ -70,8 +79,8 @@ function createYard(canvas) {
     ctx.fillRect(-width / 2, -width / 2, width, width);
     ctx.restore();
   }
-  function ground() {
-    const img = art.yard;
+  function ground(d) {
+    const img = art[d.weather] || art.yard;
     // Keep the horizon above the animals on portrait and wide displays.
     const dw = Math.max(w, h * 1.33),
       dh = Math.max(h, w * 0.54);
@@ -79,7 +88,10 @@ function createYard(canvas) {
   }
   function prop(p, d) {
     const age = d.t - (p.at || 0);
-    const size = Math.max(38, (sizes[p.id] || 0.14) * scale);
+    const size = Math.max(
+      38,
+      ((sizes[p.id] || 0.14) + (p.id === 'snowball' ? (p.roll || 0) * 0.035 : 0)) * scale,
+    );
     let x = p.x * w,
       y = p.y * h - size * 0.45;
     let angle = 0;
@@ -91,7 +103,7 @@ function createYard(canvas) {
       } else if (p.id === 'bubbles') {
         y -= Math.min(age * 0.055, 0.22) * h;
         x += Math.sin(age * 2) * size * 0.14;
-      } else if (p.id === 'ball' || p.id === 'tire') {
+      } else if (p.id === 'ball' || p.id === 'tire' || p.id === 'snowball') {
         angle = (p.x * w) / (size * 0.5);
         if (p.id === 'ball') y -= Math.abs(Math.sin(age * 9)) * Math.exp(-age * 2) * scale * 0.19;
       }
@@ -134,7 +146,7 @@ function createYard(canvas) {
       snow = d.weather === 'snow';
     const dusk = Keeper.clamp((d.t - 330) / 84, 0, 1);
     ctx.save();
-    if (rain || snow) {
+    if ((rain || snow) && !art[d.weather]) {
       ctx.fillStyle = rain ? '#203f6944' : '#d4faff44';
       ctx.fillRect(0, 0, w, h);
     }
@@ -163,12 +175,17 @@ function createYard(canvas) {
   function draw(d, dt = 0) {
     if (canvas.clientWidth !== w || canvas.clientHeight !== h) resize();
     hits = [];
-    ground();
+    ground(d);
     const objects = [...d.items, ...d.leaves];
     objects.sort((a, b) => a.y - b.y);
     const front = [];
     for (const p of objects) {
-      if (p.y > d.y + 0.06 && !['hut', 'nest', 'bench'].includes(p.id)) front.push(p);
+      if (
+        p.id === 'sprout' ||
+        p.id === 'snowball' ||
+        (p.y > d.y + 0.06 && !['hut', 'nest', 'bench'].includes(p.id))
+      )
+        front.push(p);
       else prop(p, d);
     }
     const path = sketch.length ? sketch : d.path;
